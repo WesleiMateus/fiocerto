@@ -1,0 +1,84 @@
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>FioCerto</title>
+<style>
+:root{--bg:#EDEFF2;--ink:#121B26;--mut:#5B6773;--y:#F5B700;--b:#17405E;--r:#B3261E;--g:#1E7A4F;--l:#fff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,sans-serif;padding:0 0 84px;padding-top:env(safe-area-inset-top)}
+header{background:var(--b);color:#fff;padding:16px;border-bottom:6px solid var(--y)}h1{margin:0;font-size:22px}h2{margin:0 0 8px;font-size:18px}
+main{padding:14px;max-width:640px;margin:auto}
+.card{background:var(--l);border-left:5px solid var(--b);padding:12px;margin:0 0 10px;border-radius:4px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}.k{font-size:13px;color:var(--mut)}.v{font-size:20px;font-weight:700}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+button,select,input,textarea{font:inherit;padding:10px;border:1px solid #9AA5B1;border-radius:4px;background:#fff;color:var(--ink);width:100%}
+button{width:auto;cursor:pointer}.pri{background:var(--y);border-color:var(--y);font-weight:700}.del{color:var(--r)}
+label{display:block;margin:8px 0;font-size:14px}.err{color:var(--r);min-height:1em}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--ink);padding-bottom:env(safe-area-inset-bottom)}
+nav button{flex:1;background:none;border:0;color:#fff;padding:16px 4px;border-radius:0;font-size:13px}nav .on{background:var(--y);color:var(--ink);font-weight:700}
+dialog{width:92%;max-width:480px;border:0;border-radius:6px;padding:16px}
+.ok{color:var(--g)}.bad{color:var(--r)}.empty{padding:24px;text-align:center;color:var(--mut)}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--y);outline-offset:1px}
+</style></head><body>
+<header><h1>FioCerto</h1></header><main id="m"></main>
+<nav id="n"></nav>
+<script>
+const R=n=>'R$ '+(+n||0).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}),
+num=s=>parseFloat(String(s).trim().replace(',','.')),
+D=d=>new Date(d+'T12:00').toLocaleDateString('pt-BR'),
+today=()=>new Date().toISOString().slice(0,10),uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,5);
+let db=JSON.parse(localStorage.getItem('db')||'{"c":[],"q":[],"r":[],"e":[],"n":0}'),tab='home';
+const save=()=>localStorage.setItem('db',JSON.stringify(db)),
+tot=q=>Math.max(0,q.items.reduce((s,i)=>s+i.n*i.p,0)-q.disc),
+paid=q=>db.r.filter(r=>r.q==q.id&&!r.void).reduce((s,r)=>s+r.v,0),
+cn=i=>(db.c.find(c=>c.id==i)||{name:'—'}).name,
+ST=['Rascunho','Enviado','Em negociação','Aprovado','Recusado','Cancelado'];
+function form(title,fs,ok){const d=document.createElement('dialog');
+d.innerHTML=`<form method="dialog"><h2>${title}</h2>${fs.map(f=>`<label>${f.l}${f.t=='select'?`<select name="${f.k}">${f.o.map(o=>`<option value="${o[0]}">${o[1]}</option>`).join('')}</select>`:f.t=='area'?`<textarea name="${f.k}" rows="5" placeholder="${f.h||''}"></textarea>`:`<input name="${f.k}" type="${f.t||'text'}" value="${f.v||''}" ${f.t=='tel'?'inputmode="tel"':''}>`}</label>`).join('')}<p class="err"></p><div class="row"><button value="x">Cancelar</button><button class="pri" value="ok">Salvar</button></div></form>`;
+document.body.append(d);d.showModal();
+d.querySelector('.pri').onclick=e=>{e.preventDefault();const v=Object.fromEntries(new FormData(d.querySelector('form')));const m=ok(v);
+if(m)d.querySelector('.err').textContent=m;else{save();d.close();render()}};d.onclose=()=>d.remove()}
+function addClient(){form('Novo cliente',[{k:'name',l:'Nome'},{k:'tel',l:'WhatsApp (com DDD)',t:'tel'},{k:'addr',l:'Endereço'}],v=>{
+if(!v.name.trim())return'Informe o nome do cliente.';
+if(db.c.some(c=>c.name.toLowerCase()==v.name.trim().toLowerCase()))return'Já existe um cliente com esse nome.';
+db.c.push({id:uid(),name:v.name.trim(),tel:v.tel.replace(/\D/g,''),addr:v.addr})})}
+function delClient(i){if(db.q.some(q=>q.c==i))return alert('Este cliente tem orçamentos. Exclua-os primeiro.');
+if(confirm('Excluir cliente?')){db.c=db.c.filter(c=>c.id!=i);save();render()}}
+function addQuote(){if(!db.c.length)return alert('Cadastre um cliente primeiro.');
+form('Novo orçamento',[{k:'c',l:'Cliente',t:'select',o:db.c.map(c=>[c.id,c.name])},{k:'t',l:'Serviço'},
+{k:'it',l:'Itens (uma linha cada: descrição;quantidade;preço)',t:'area',h:'Tomada 2P+T;10;45,00'},{k:'disc',l:'Desconto (R$)',t:'number',v:0},{k:'val',l:'Validade',t:'date',v:today()},{k:'obs',l:'Observações para o cliente'}],v=>{
+if(!v.t.trim())return'Informe o serviço.';
+const items=[];for(const l of v.it.split('\n').filter(x=>x.trim())){const[p,n,pr]=l.split(';');const N=num(n),P=num(pr);
+if(!p||!(N>0)||!(P>=0))return'Linha inválida: "'+l+'". Use descrição;quantidade;preço.'; items.push({d:p.trim(),n:N,p:P})}
+if(!items.length)return'Adicione ao menos um item.';const disc=num(v.disc)||0;if(disc<0)return'Desconto inválido.';
+db.q.push({id:uid(),no:++db.n,c:v.c,t:v.t.trim(),items,disc,val:v.val,obs:v.obs,st:'Rascunho',hist:[['Rascunho',today()]],at:today()})})}
+function setSt(i,s){const q=db.q.find(x=>x.id==i);q.st=s;q.hist.push([s,today()]);save();render()}
+function delQuote(i){if(db.r.some(r=>r.q==i&&!r.void))return alert('Há recibos ativos. Estorne-os antes.');
+if(confirm('Excluir orçamento?')){db.q=db.q.filter(q=>q.id!=i);save();render()}}
+function wa(i){const q=db.q.find(x=>x.id==i),c=db.c.find(x=>x.id==q.c);
+const txt=`Orçamento nº ${q.no} — ${q.t}\n`+q.items.map(x=>`• ${x.d}: ${x.n} x ${R(x.p)}`).join('\n')+(q.disc?`\nDesconto: ${R(q.disc)}`:'')+`\nTotal: ${R(tot(q))}\nVálido até ${D(q.val)}${q.obs?'\n'+q.obs:''}`;
+open('https://wa.me/'+(c.tel?(c.tel.startsWith('55')?c.tel:'55'+c.tel):'')+'?text='+encodeURIComponent(txt),'_system')}
+function receive(i){const q=db.q.find(x=>x.id==i),s=tot(q)-paid(q);if(s<=0)return alert('Orçamento já quitado.');
+form('Receber — saldo '+R(s),[{k:'v',l:'Valor recebido (R$)',v:s.toFixed(2)},{k:'f',l:'Forma',t:'select',o:['Pix','Dinheiro','Cartão','Transferência','Boleto'].map(x=>[x,x])},{k:'d',l:'Data',t:'date',v:today()}],v=>{
+const x=num(v.v);if(!(x>0))return'Informe um valor maior que zero.';if(x>s+0.001)return'Valor maior que o saldo ('+R(s)+').';
+db.r.push({id:uid(),q:i,v:x,f:v.f,d:v.d,tipo:x>=s-0.001?'Total':'Parcial'})})}
+function voidR(i){if(confirm('Estornar recibo? O histórico é mantido.')){db.r.find(r=>r.id==i).void=1;save();render()}}
+function addExp(){form('Nova despesa',[{k:'d',l:'Descrição'},{k:'cat',l:'Categoria',t:'select',o:['Materiais','Ferramentas','Transporte','Alimentação','Comunicação','Impostos/taxas','Outros'].map(x=>[x,x])},{k:'v',l:'Valor (R$)'},{k:'dt',l:'Data',t:'date',v:today()}],v=>{
+if(!v.d.trim())return'Informe a descrição.';if(!(num(v.v)>0))return'Informe um valor maior que zero.';db.e.push({id:uid(),d:v.d.trim(),cat:v.cat,v:num(v.v),dt:v.dt})})}
+function delExp(i){if(confirm('Excluir despesa?')){db.e=db.e.filter(e=>e.id!=i);save();render()}}
+const empty=(t,b)=>`<div class="empty">${t}</div>`;
+const V={
+home(){const ap=db.q.filter(q=>q.st=='Aprovado'),rec=db.r.filter(r=>!r.void).reduce((s,r)=>s+r.v,0),ex=db.e.reduce((s,e)=>s+e.v,0),
+pend=ap.reduce((s,q)=>s+tot(q)-paid(q),0),k=(a,b,c='')=>`<div class="card"><div class="k">${a}</div><div class="v ${c}">${b}</div></div>`;
+return`<div class="grid">${k('Orçamentos',db.q.length)}${k('Aguardando resposta',db.q.filter(q=>['Enviado','Em negociação'].includes(q.st)).length)}${k('Valor aprovado',R(ap.reduce((s,q)=>s+tot(q),0)))}${k('A receber (aprovados)',R(pend))}${k('Recebido',R(rec),'ok')}${k('Despesas',R(ex),'bad')}</div>
+<div class="card"><div class="k">Resultado = recebido − despesas (caixa, não é lucro contábil)</div><div class="v ${rec-ex<0?'bad':'ok'}">${R(rec-ex)}</div></div>
+<div class="row"><button class="pri" onclick="addQuote()">Novo orçamento</button><button onclick="addClient()">Novo cliente</button></div>`},
+clientes(){return`<button class="pri" onclick="addClient()">Novo cliente</button><div style="margin-top:10px">`+(db.c.map(c=>`<div class="card"><b>${c.name}</b><div class="k">${c.tel||'sem telefone'} ${c.addr?'· '+c.addr:''}</div><div class="k">${db.q.filter(q=>q.c==c.id).length} orçamento(s)</div><div class="row"><button class="del" onclick="delClient('${c.id}')">Excluir</button></div></div>`).join('')||empty('Nenhum cliente ainda. Toque em "Novo cliente".'))+'</div>'},
+orc(){return`<button class="pri" onclick="addQuote()">Novo orçamento</button><div style="margin-top:10px">`+(db.q.slice().reverse().map(q=>{const t=tot(q),p=paid(q);
+return`<div class="card"><b>Nº ${q.no} · ${q.t}</b><div class="k">${cn(q.c)} · válido até ${D(q.val)}</div><div class="v">${R(t)}</div><div class="k">Recebido ${R(p)} · saldo ${R(t-p)}</div>
+<label>Status<select onchange="setSt('${q.id}',this.value)">${ST.map(s=>`<option ${s==q.st?'selected':''}>${s}</option>`).join('')}</select></label>
+<div class="row"><button onclick="receive('${q.id}')">Receber</button><button onclick="wa('${q.id}')">WhatsApp</button><button class="del" onclick="delQuote('${q.id}')">Excluir</button></div></div>`}).join('')||empty('Nenhum orçamento. Crie o primeiro.'))+'</div>'},
+rec(){return(db.r.slice().reverse().map(r=>{const q=db.q.find(x=>x.id==r.q)||{};return`<div class="card"><b>${R(r.v)}</b> <span class="${r.void?'bad':'ok'}">${r.void?'Estornado':'Recibo '+r.tipo}</span><div class="k">${cn(q.c)} · Orç. nº ${q.no||'—'} · ${r.f} · ${D(r.d)}</div>${r.void?'':`<div class="row"><button class="del" onclick="voidR('${r.id}')">Estornar</button></div>`}</div>`}).join('')||empty('Nenhum recebimento. Use "Receber" num orçamento.'))},
+gastos(){return`<button class="pri" onclick="addExp()">Nova despesa</button><div style="margin-top:10px">`+(db.e.slice().reverse().map(e=>`<div class="card"><b>${R(e.v)}</b> · ${e.d}<div class="k">${e.cat} · ${D(e.dt)}</div><div class="row"><button class="del" onclick="delExp('${e.id}')">Excluir</button></div></div>`).join('')||empty('Nenhuma despesa registrada.'))+'</div>'}};
+const T=[['home','Início'],['clientes','Clientes'],['orc','Orçam.'],['rec','Recibos'],['gastos','Gastos']];
+function render(){$m.innerHTML=V[tab]();$n.innerHTML=T.map(t=>`<button class="${t[0]==tab?'on':''}" onclick="tab='${t[0]}';render()">${t[1]}</button>`).join('')}
+const $m=document.getElementById('m'),$n=document.getElementById('n');render();
+</script></body></html>
